@@ -22,7 +22,8 @@ A coordination server may exist, but it is deliberately dumb: it handles **disco
 </p>
 
 > [!IMPORTANT]
->Suggestions, feature requests, and feedback are highly welcome!
+> I am currently taking a short break to focus on other priorities, and development will resume once things settle down.
+> Suggestions, feature requests, and feedback are highly welcome!
 
 
 > [!NOTE]
