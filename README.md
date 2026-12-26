@@ -21,13 +21,8 @@ A coordination server may exist, but it is deliberately dumb: it handles **disco
   <img src="./assets/Knoten_demo.gif" alt="Knoten_demo.gif">
 </p>
 
-> [!IMPORTANT]
-> I am currently taking a short break to focus on other priorities, and development will resume once things settle down.
-> Suggestions, feature requests, and feedback are highly welcome!
-
-
 > [!NOTE]
-> Status: **Alpha** (latest version `v0.3.2-alpha`)
+> Status: **Alpha** (latest version `v0.3.2-alpha`) - Ongoing development
 >
 > **Knoten is still in its alpha phase.** The current working version runs: a coordination server, a node daemon, automatic key generation and locally derived IPv6 addresses, peer memory, and live tunnel updates. 
 > **This is a student-driven project under active development**. Command-line flags, the HTTP API, and on-disk formats may still change between versions, without a compatibility guarantee.
