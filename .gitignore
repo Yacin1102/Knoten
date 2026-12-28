@@ -1,8 +1,14 @@
 # Local editor settings (gopls GOOS=linux for development on Windows)
 .vscode/
 
+# Zed editor settings
+.zed/
+
 # Local bug notes
 BUGS.md
 
+#Binaries
 bin/
+
 .obsidian/
+needed_for_later.txt

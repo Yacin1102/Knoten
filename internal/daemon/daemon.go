@@ -10,23 +10,23 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Yacin1102/Knoten/internal/dstate"
 	"github.com/Yacin1102/Knoten/internal/ip6gen"
+	"github.com/Yacin1102/Knoten/internal/state"
 	"github.com/Yacin1102/Knoten/internal/wg"
 )
 
 type request struct {
-	change func(w *dstate.Want) error
+	change func(w *state.Want) error
 	reply  chan error
 }
 
 type daemon struct {
-	want         dstate.Want
+	want         state.Want
 	log          *log.Logger
 	applyProblem quietLog
 
 	request chan request
-	show    chan chan dstate.View
+	show    chan chan state.View
 	done    chan struct{}
 
 	rt *wg.Runtime
@@ -36,7 +36,7 @@ func New(logger *log.Logger) (*daemon, error) {
 	d := &daemon{
 		log:     logger,
 		request: make(chan request),
-		show:    make(chan chan dstate.View),
+		show:    make(chan chan state.View),
 		done:    make(chan struct{}),
 		rt:      wg.NewRuntime(logger.Printf),
 	}
@@ -53,12 +53,12 @@ func (d *daemon) Run(ctx context.Context) error {
 	// update makes the tunnel match the memory.
 	update := func() error {
 		err := func() error {
-			if d.want.PrivateKey.IsZero() || d.want.Mesh == "" {
+			if d.want.Machine.PrivateKey.IsZero() || d.want.Machine.Mesh == "" {
 				d.rt.CloseTunnel() // not enough settings yet
 				return nil
 			}
 			d.rt.DropDeadTunnel()
-			if err := d.rt.EnsureTunnel(d.ifaceAddr(), d.want.MTU); err != nil {
+			if err := d.rt.EnsureTunnel(d.ifaceAddr(), d.want.Tunnel.MTU); err != nil {
 				return err
 			}
 			ch, err := d.rt.Apply(d.TranslateToWg())
@@ -88,7 +88,7 @@ func (d *daemon) Run(ctx context.Context) error {
 
 		case req := <-d.request:
 			copy := d.want
-			copy.AcceptSubnets = slices.Clone(d.want.AcceptSubnets)
+			copy.Machine.AcceptSubnets = slices.Clone(d.want.Machine.AcceptSubnets)
 			copy.Peers = slices.Clone(d.want.Peers)
 			if err := req.change(&copy); err != nil {
 				req.reply <- err // nothing changed
@@ -99,19 +99,19 @@ func (d *daemon) Run(ctx context.Context) error {
 
 		case reply := <-d.show:
 			w := d.want
-			v := dstate.View{
-				Name:                w.Name,
-				Mesh:                w.Mesh,
-				Subnet:              w.Subnet,
-				AcceptSubnets:       slices.Clone(w.AcceptSubnets),
-				ListenPort:          w.ListenPort,
-				PersistentKeepalive: w.PersistentKeepalive,
-				MTU:                 w.MTU,
-				Peers:               slices.Clone(w.Peers),
+			v := state.View{
+				MachineInfo: state.MachineInfo{
+					Name:          w.Machine.Name,
+					Mesh:          w.Machine.Mesh,
+					Subnet:        w.Machine.Subnet,
+					AcceptSubnets: slices.Clone(w.Machine.AcceptSubnets),
+				},
+				Tunnel: w.Tunnel,
+				Peers:  slices.Clone(w.Peers),
 			}
-			if !w.PrivateKey.IsZero() {
-				v.PublicKey = w.PrivateKey.PublicKey()
-				v.Address = d.ifaceAddr().Addr()
+			if !w.Machine.PrivateKey.IsZero() {
+				v.MachineInfo.PublicKey = w.Machine.PrivateKey.PublicKey()
+				v.MachineInfo.Addr = d.ifaceAddr().Addr()
 			}
 			reply <- v
 
@@ -127,7 +127,7 @@ func (d *daemon) Run(ctx context.Context) error {
 // Do runs change on a copy of the memory. If change returns nil, the copy
 // becomes the memory and the tunnel is updated before Do returns. If change
 // returns an error, nothing changes.
-func (d *daemon) Do(change func(w *dstate.Want) error) error {
+func (d *daemon) Do(change func(w *state.Want) error) error {
 	req := request{change: change, reply: make(chan error, 1)}
 	select {
 	case d.request <- req:
@@ -138,28 +138,28 @@ func (d *daemon) Do(change func(w *dstate.Want) error) error {
 }
 
 // Show returns a copy of the memory, without the private key.
-func (d *daemon) Show() (dstate.View, error) {
-	reply := make(chan dstate.View, 1)
+func (d *daemon) Show() (state.View, error) {
+	reply := make(chan state.View, 1)
 	select {
 	case d.show <- reply:
 		return <-reply, nil
 	case <-d.done:
-		return dstate.View{}, errors.New("the daemon has stopped")
+		return state.View{}, errors.New("the daemon has stopped")
 	}
 }
 
 // TranslateToWg translates the memory into what WireGuard needs.
 func (d *daemon) TranslateToWg() wg.TunState {
 	w := d.want
-	tunState := wg.TunState{Interface: wg.Interface{PrivateKey: w.PrivateKey, ListenPort: w.ListenPort}}
-	self := w.PrivateKey.PublicKey()
-	keepalive := time.Duration(w.PersistentKeepalive) * time.Second
+	tunState := wg.TunState{Interface: wg.Interface{PrivateKey: w.Machine.PrivateKey, ListenPort: w.Tunnel.ListenPort}}
+	self := w.Machine.PrivateKey.PublicKey()
+	keepalive := time.Duration(w.Tunnel.PersistentKeepalive) * time.Second
 
 	for _, p := range w.Peers {
 		if p.PublicKey == self || !d.accepts(p.Subnet) {
 			continue
 		}
-		addr := ip6gen.Address(w.Mesh, p.Subnet, p.PublicKey)
+		addr := ip6gen.Address(w.Machine.Mesh, p.Subnet, p.PublicKey)
 		tunState.Peers = append(tunState.Peers, wg.Peer{
 			Name:                p.Name,
 			PublicKey:           p.PublicKey,
@@ -172,20 +172,22 @@ func (d *daemon) TranslateToWg() wg.TunState {
 }
 
 func (d *daemon) accepts(subnet string) bool {
-	return subnet == d.want.Subnet ||
-		slices.Contains(d.want.AcceptSubnets, "*") ||
-		slices.Contains(d.want.AcceptSubnets, subnet)
-}
-
-// network is the local /48 mesh prefix.
-func (d *daemon) network() string {
-	return netip.PrefixFrom(d.want.Addr, ip6gen.NetworkBits).Masked().String()
+	return subnet == d.want.Machine.Subnet ||
+		slices.Contains(d.want.Machine.AcceptSubnets, "*") ||
+		slices.Contains(d.want.Machine.AcceptSubnets, subnet)
 }
 
 // ifaceAddr is this machine's address with the mesh's prefix length, so every
 // subnet of the mesh is routed into the tunnel.
 func (d *daemon) ifaceAddr() netip.Prefix {
-	return netip.PrefixFrom(d.want.Addr, ip6gen.NetworkBits)
+	m := d.want.Machine
+	addr := ip6gen.Address(m.Mesh, m.Subnet, m.PrivateKey.PublicKey())
+	return netip.PrefixFrom(addr, ip6gen.NetworkBits)
+}
+
+// network is the local /48 mesh prefix.
+func (d *daemon) network() string {
+	return d.ifaceAddr().Masked().String()
 }
 
 // quietLog logs a problem that comes back on every pass only once, and
