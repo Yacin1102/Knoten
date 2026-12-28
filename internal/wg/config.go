@@ -34,8 +34,8 @@ type Peer struct {
 	PersistentKeepalive time.Duration
 }
 
-// Config is the whole desired state of the tunnel.
-type Config struct {
+// tunState is the whole desired state of the tunnel.
+type TunState struct {
 	Interface Interface
 	Peers     []Peer
 }

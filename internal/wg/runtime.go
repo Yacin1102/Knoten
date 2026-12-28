@@ -6,6 +6,7 @@ package wg
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -23,25 +24,90 @@ type Changes struct {
 	Added, Updated, Removed int
 }
 
+type Runtime struct {
+	tun     *Tunnel
+	tunAddr netip.Prefix // the address the tunnel was opened with
+	applied TunState     // what Knoten last sent to the device
+	logf    func(format string, args ...any)
+}
+
+func NewRuntime(logf func(format string, args ...any)) *Runtime {
+	if logf == nil {
+		logf = func(string, ...any) {} // tests can pass nil
+	}
+	return &Runtime{logf: logf}
+}
+
 // Apply makes the device match want. It compares want with what Knoten applied
 // last time and sends only the difference, so unchanged peers keep their
 // sessions and peers added by other tools are left alone.
-func (t *Tunnel) Apply(want Config) (Changes, error) {
-	cmds, ch := diff(t.applied, want)
+func (r *Runtime) Apply(want TunState) (Changes, error) {
+	cmds, ch := diff(r.applied, want)
 	if ch == (Changes{}) {
 		return ch, nil // already up to date
 	}
 
-	if err := t.dev.IpcSet(cmds); err != nil {
+	if err := r.tun.dev.IpcSet(cmds); err != nil {
 		return Changes{}, fmt.Errorf("could not configure %s: %w", TunnelName, err)
 	}
 
-	t.applied = want
+	r.applied = want
 	return ch, nil
 }
 
+// ensureTunnel opens the tunnel if there is none, and recreates it if this
+// machine's address changed (mesh or subnet edited). A new tunnel starts
+// empty, so it marks the peers for applying.
+func (r *Runtime) EnsureTunnel(addr netip.Prefix, mtu int) error {
+	if r.tun != nil && r.tunAddr != addr {
+		r.logf("address or MTU changed (%s, %d); recreating %s", addr, mtu, TunnelName)
+		r.CloseTunnel()
+	}
+	if r.tun != nil {
+		return nil
+	}
+
+	t, err := OpenTunnel(addr, mtu, r.logf)
+	if err != nil {
+		return err
+	}
+	r.tun, r.tunAddr = t, addr
+	r.logf("brought %s up with address %s", TunnelName, addr)
+	return nil
+}
+
+// closeTunnel removes the tunnel, if there is one.
+func (r *Runtime) CloseTunnel() {
+	if r.tun == nil {
+		return
+	}
+	r.tun.Close()
+	r.tun = nil
+	r.tunAddr = netip.Prefix{}
+	r.logf("removed %s", TunnelName)
+}
+
+// tunnelStopped fires when the tunnel stops. With no tunnel it returns nil, which never fires.
+func (r *Runtime) TunnelStopped() <-chan struct{} {
+	if r.tun == nil {
+		return nil
+	}
+	return r.tun.Stopped()
+}
+
+// dropDeadTunnel forgets a tunnel that was shut down from outside meshd, so
+// this pass creates it again.
+func (r *Runtime) DropDeadTunnel() {
+	select {
+	case <-r.TunnelStopped():
+		r.logf("%s was shut down from outside meshd; recreating it", TunnelName)
+		r.CloseTunnel()
+	default:
+	}
+}
+
 // diff writes the commands that turn the device from applied into want.
-func diff(applied, want Config) (string, Changes) {
+func diff(applied, want TunState) (string, Changes) {
 	var b strings.Builder
 	var ch Changes
 

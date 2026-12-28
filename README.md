@@ -54,7 +54,7 @@ A coordination server may exist, but it is deliberately dumb: it handles **disco
 
 **Resilient by design.** Tunnels never depend on the coordination layer to stay alive. Losing a coordinator restricts live peer updates and synchronization, not connectivity. This assumes relatively stable endpoints; radical, simultaneous changes across the fleet cannot be reconciled until coordination is restored.
 
-**Access is a lease, never a possession.** Every grant is designed to carry an expiry and persist only through renewal. Revocation is simply expiry-now, so removing access is never a special operation, and abandoned access decays to nothing on its own. *(Design principle not yet implemented; the lease mechanism itself is on the [roadmap](#roadmap).)*
+**Access is a lease, never a possession.** Every grant is designed to carry an expiry and persist only through renewal. Revocation is simply expiry-now, so removing access is never a special operation, and abandoned access decays to nothing on its own. [See roadmap](#roadmap).
 
 **Small and genuinely self-hostable.** Two static Go binaries. **You can even run the coordserver and meshd binaries on the same machine.**
 
@@ -233,41 +233,20 @@ Everything a node needs is in `/etc/knoten/meshd.json`. `meshd -setup` writes it
 
 #### Settings
 
-| Field                       | Meaning                                                                                                                                  |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `mesh`                      | **Required.** The mesh's name, the same on every machine of the mesh. It sets the first 48 bits of every address.                        |
-| `subnet`                    | This machine's subnet name. Setup writes `global` when you skip the question. A missing subnet is the name `""`, not `global`.           |
+| Field                       | Meaning                                                                                                                                                               |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mesh`                      | **Required.** The mesh's name, the same on every machine of the mesh. It sets the first 48 bits of every address.                                                     |
+| `subnet`                    | This machine's subnet name. Setup writes `global` when you skip the question. A missing subnet is the name `""`, not `global`.                                        |
 | `accept_subnets`            | The subnets whose peers this machine uses, or `["*"]` for all. Empty means only this machine's own subnet. A list accepts exactly those subnets, so include your own. |
-| `server_url`                | The coordination server URL. Leave it out to run without one.                                                                            |
-| `join_token` / `token_file` | The server's join token, inline or read from a `0600` file. `token_file` wins if both are set.                                           |
-| `name`                      | This machine's name, sent to the server with every sync. Defaults to the hostname.                                                       |
-| `listen_port`               | WireGuard's UDP port. Default `51820`.                                                                                                   |
-| `persistent_keepalive`      | Seconds between keepalives, which keep NAT mappings open. `0` turns them off. Default `25`.                                              |
-| `mtu`                       | The tunnel's MTU, `1280` or more (the IPv6 minimum). Leave it out for the default (`1420`).                                              |
-| `private_key`               | This machine's identity. **Back it up:** without it, the machine gets a new identity.                                                    |
-| `peers`                     | The peer list, see below.                                                                                                                |
+| `server_url`                | The coordination server URL. Leave it out to run without one.                                                                                                         |
+| `join_token` / `token_file` | The server's join token, inline or read from a `0600` file. `token_file` wins if both are set.                                                                        |
+| `name`                      | This machine's name, sent to the server with every sync. Defaults to the hostname.                                                                                    |
+| `listen_port`               | WireGuard's UDP port. Default `51820`.                                                                                                                                |
+| `persistent_keepalive`      | Seconds between keepalives, which keep NAT mappings open. `0` turns them off. Default `25`.                                                                           |
+| `mtu`                       | The tunnel's MTU, `1280` or more (the IPv6 minimum). Leave it out for the default (`1420`).                                                                           |
+| `private_key`               | This machine's identity. **Back it up:** without it, the machine gets a new identity.                                                                                 |
+| `peers`                     | The peer list, see below.                                                                                                                                             |
 
-#### Peers
-
-Each peer has a `source`, which says who decides about it:
-
-| `source`  | Written by | Meaning                                                                                          |
-| --------- | ---------- | ------------------------------------------------------------------------------------------------ |
-| `static`  | **you**    | Always in the tunnel. `meshd` never changes it.                                                  |
-| `synced`  | `meshd`    | Received from the coordination server and kept up to date. Edits to these lines are overwritten. Without `server_url`, they are used as written and nothing updates them. |
-| `blocked` | **you**    | Never in the tunnel, even if the server sends it. Only `public_key` is needed.                   |
-
-- **List each `public_key` once.** To keep a server peer even after the server drops it, change its `source` to `static`. To keep it out, change it to `blocked`.
-- **`"only": true` limits the tunnel to the peers you mark.** Put it on any `static` or `synced` peer. While at least one peer is marked, only the marked peers are in the tunnel. The others, and new peers from the server, stay in the file but out of the tunnel. The mark only filters the tunnel; it never keeps a peer in the file. The server can't set or clear it, and a marked `synced` peer keeps its mark as long as the server sends it. If the server drops a marked `synced` peer, its line goes, mark and all, and once no marked peer is left, every peer is back in the tunnel. For a limit that can't lift on its own, mark a `static` peer. Remove the mark from every peer to go back to the full list. A `blocked` peer can't be marked.
-- **`subnet` is the peer's subnet exactly as it is in that peer's own `meshd.json`**, because the peer's address is computed from it. A peer whose subnet is not accepted by `accept_subnets` is left out of the tunnel.
-- `public_key` is the only required field. `endpoint` (`ip:port`) is optional: without it, this machine waits for the peer to connect first.
-
-#### How changes apply
-
-- `meshd` writes only its own parts: the `synced` peers (keeping your `only` marks), and `private_key` if it has to create one. Your settings and your `static` and `blocked` peers stay as you wrote them.
-- A file with a mistake is reported in the log and left alone. `meshd` keeps the last good settings until you fix it.
-- Changes to `server_url`, `join_token`, `token_file`, `mtu` and `private_key` take effect after a restart. Everything else applies within a few seconds.
-- Changing `mesh` or `subnet` changes this machine's address, so the tunnel is recreated.
 
 ## Command-line reference
 
@@ -298,19 +277,11 @@ The interface is always named `knoten-wg`.
 
 - **Traffic is end-to-end encrypted by WireGuard**, peer to peer. The coordination server sees metadata: public keys, names, subnet names, mesh networks and endpoints, held in memory only.
 
-- **Private keys never leave the machine.** They are generated locally and stored in `meshd.json`, which `meshd` always writes `0600`. That file _is_ the machine's identity: don't share it, paste it, or commit it.
+- **The coordination server is for discovery only.** It passes on what each machine says about itself, and keeps no database or files. Restarting it loses nothing: machines re-announce themselves on their next sync. Also I always suppose the server is already compromised, so machines decide identity and access separately from the server. 
 
-- **The coordination server is for discovery only.** It passes on what each machine says about itself, and keeps no database or files. Restarting it loses nothing: machines re-announce themselves on their next sync.
+- **Every peer has a timer.** A peer without one never reaches the tunnel. New peers get 60 minutes by default. When the timer ends, it becomes `0` and the peer stays out until you allow it again. Each machine keeps its own timers, and the coordination server can't change or reset them. [Not yet impelemented, see roadmap](#Roadmap)
 
-- **Each node has the final say over its own tunnel.** A `blocked` peer stays out whatever the server sends, and `static` peers stay even if the server drops them. While any peer is marked `only`, no other peer gets in.
-
-**Known limitations**
-
-- **No TLS.** `coordserver` serves plain HTTP. Terminate TLS in front of it (nginx, Caddy, Traefik) before exposing it publicly, and set `-trust-proxy` only when your proxy overwrites `X-Forwarded-For`.
-
-- **One shared token for the whole fleet.** Any machine holding it can enroll and read the peer list. There is no per-machine credential and no revocation yet. See the [roadmap](#roadmap).
-
-- **No admin surface yet.** The server keeps nothing on disk and forgets a machine after 90 seconds of silence. A machine that keeps syncing can't be removed from the server. On each node, you can keep it out of the tunnel by changing its `source` to `blocked` in `meshd.json`.
+- **Long-term access is your decision.** Set a longer timer on a peer, or on all of them with one command. Nothing is permanent by accident. [Not yet impelemented, see roadmap](#Roadmap)
 
 ## Roadmap
 
@@ -323,18 +294,13 @@ As a student, I am constantly **learning while building** Knoten. This is the pr
 | Wg-go + Light optimizations \| v0.3.0-alpha             | ✅        | - **Embed Wireguard into knoten through wg-go package**, replacing the config file writing mechanism.<br>- Replace the current shell-out to `wg` and `wg-quick`.                                                                                                                       |
 | Peer memory & single configuration file \| v0.3.1-alpha | ✅        | - **Remember the last peer list** across restarts, so a node comes back with its peers even while the coordination server is unreachable.<br>- **One configuration file** instead of separate standalone and coordinated modes: a coordination server, manually listed peers, or both. |
 | IPv6 migration \| v0.3.2-alpha                          | ✅        | - **IPv6 addresses derived from each machine's public key, subnet and meshID**, so its address follows from its identity.<br>- **No address assignment by the coordination server**, one step towards needing it less.<br>- **Rebuild the coord server codebase**                      |
-| windows support                                         | -        | -                                                                                                                                                                                                                                                                                      |
+| Ephemeral access                                        | 🚧       | - **Give a peer an end time.** When it's reached, the peer is removed automatically. Each machine keeps its own timers. Access is never permanent.                                                                                                                                     |                                                                                                |
+| Relay                                                   | -        | - **Any reachable peer can also act as a relay** for other peers. <br>*(Traffic stays end-to-end encrypted of course)*                                                                                                                                                                 |
 | Redundant control-plane coordination                    | -        | - **Multiple coordination servers**, so the control plane has no single point of failure.                                                                                                                                                                                              |
-| Relay                                                   | -        | - **Last-resort relay** for peers that genuinely cannot reach each other. (Even then, relayed packets stay sealed and end-to-end encrypted, unreadable by the relay.)                                                                                                                  |
-| NAT support                                             | -        | -                                                                                                                                                                                                                                                                                      |
-| Identity & access management                            | -        | - **Per-machine credentials, leases and revocation**, replacing the single shared join token and realising the "access is a lease" principle.                                                                                                                                          |
-| Management console (UI)                                 | -        | -                                                                                                                                                                                                                                                                                      |
-| Hardening                                               | -        | -                                                                                                                                                                                                                                                                                      |
-
 
 ## Contributing
 
-This is a student-driven project, and contributions are genuinely welcome: bug reports, suggestions, design critique, and documentation just as much as code.
+Contributions are genuinely welcome: bug reports, suggestions, design critique, and documentation just as much as code.
 
 Please open an issue to discuss anything substantial before sending a large pull request. Because the project documents its own development journey, PRs that change design decisions are more useful when they explain the reasoning, not only the diff.
 

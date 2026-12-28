@@ -38,31 +38,3 @@ func Address(mesh, subnet string, pub key.Key) netip.Addr {
 	copy(a[8:], h[:8])
 	return netip.AddrFrom16(a)
 }
-
-// Rules decide which peers' subnets this machine accepts.
-type Rules struct {
-	all     bool            // every subnet is accepted
-	subnets map[string]bool // accepted subnets
-}
-
-// NewRules returns the rules of a machine in subnet own. accept lists the
-// accepted subnets, or AllSubnets for all; when it is empty, only own is.
-func NewRules(own string, accept []string) Rules {
-	if len(accept) == 0 {
-		accept = []string{own}
-	}
-	r := Rules{subnets: map[string]bool{}}
-	for _, name := range accept {
-		if name == AllSubnets {
-			r.all = true
-		} else {
-			r.subnets[name] = true
-		}
-	}
-	return r
-}
-
-// Accepts reports whether a peer in subnet may be used.
-func (r Rules) Accepts(subnet string) bool {
-	return r.all || r.subnets[subnet]
-}

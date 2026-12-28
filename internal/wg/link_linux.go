@@ -24,7 +24,7 @@ const TunnelName = "knoten-wg"
 type Tunnel struct {
 	dev     *device.Device
 	uapi    net.Listener
-	applied Config // what Knoten last sent to the device
+	applied TunState // what Knoten last sent to the device
 }
 
 // AssignInterfaceIP assigns an IP address to the specified interface using netlink. It returns an error if the address could not be assigned.
