@@ -87,18 +87,16 @@ func (d *daemon) Run(ctx context.Context) error {
 			return nil
 
 		case req := <-d.request:
-			copy := d.want
-			copy.Machine.AcceptSubnets = slices.Clone(d.want.Machine.AcceptSubnets)
-			copy.Peers = slices.Clone(d.want.Peers)
-			if err := req.change(&copy); err != nil {
+			next := d.want.Clone()
+			if err := req.change(&next); err != nil {
 				req.reply <- err // nothing changed
 				continue
 			}
-			d.want = copy
+			d.want = next
 			req.reply <- update()
 
 		case reply := <-d.show:
-			w := d.want
+			w := d.want.Clone()
 			v := state.View{
 				MachineInfo: state.MachineInfo{
 					Name:          w.Machine.Name,
@@ -107,7 +105,7 @@ func (d *daemon) Run(ctx context.Context) error {
 					AcceptSubnets: slices.Clone(w.Machine.AcceptSubnets),
 				},
 				Tunnel: w.Tunnel,
-				Peers:  slices.Clone(w.Peers),
+				Peers:  w.Peers,
 			}
 			if !w.Machine.PrivateKey.IsZero() {
 				v.MachineInfo.PublicKey = w.Machine.PrivateKey.PublicKey()
@@ -156,7 +154,7 @@ func (d *daemon) TranslateToWg() wg.TunState {
 	keepalive := time.Duration(w.Tunnel.PersistentKeepalive) * time.Second
 
 	for _, p := range w.Peers {
-		if p.PublicKey == self || !d.accepts(p.Subnet) {
+		if p.Blocked || p.PublicKey == self || !d.accepts(p.Subnet) {
 			continue
 		}
 		addr := ip6gen.Address(w.Machine.Mesh, p.Subnet, p.PublicKey)

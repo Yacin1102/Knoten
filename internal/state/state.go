@@ -2,6 +2,7 @@ package state
 
 import (
 	"net/netip"
+	"slices"
 
 	"github.com/Yacin1102/Knoten/internal/key"
 )
@@ -12,7 +13,11 @@ type Peer struct {
 	PublicKey key.Key        // its identity, required by wg
 	Subnet    string         // its subnet, part of its address
 	Endpoint  netip.AddrPort // where to reach it; empty: wait for it to connect
-	Sync      bool           // true: the client may update or remove it
+	From      []key.Key      // coordinators that sent it, local flag
+
+	CoordinatedByMe bool // I coordinate it, I answer it and share it, local flag
+	CoordinatingMe  bool // It coordinates me, I ask it for peers, local flag
+	Blocked         bool // Never in the tunnel, whoever sends it, local flag
 }
 
 type Tunnel struct {
@@ -52,4 +57,16 @@ type View struct {
 	MachineInfo MachineInfo
 	Tunnel      Tunnel
 	Peers       []Peer
+}
+
+// state.go
+
+// Clone returns a copy of w that shares no memory with it.
+func (w Want) Clone() Want {
+	w.Machine.AcceptSubnets = slices.Clone(w.Machine.AcceptSubnets)
+	w.Peers = slices.Clone(w.Peers)
+	for i := range w.Peers {
+		w.Peers[i].From = slices.Clone(w.Peers[i].From)
+	}
+	return w
 }

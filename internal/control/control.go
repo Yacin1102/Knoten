@@ -24,30 +24,34 @@ type PeerDetails struct {
 	IP netip.Addr
 }
 
-// AddPeers adds peers, replacing an existing peer when its public key matches.
 func AddPeers(d Daemon, peers ...state.Peer) error {
 	if len(peers) == 0 {
 		return nil
 	}
 	peers = slices.Clone(peers)
-	for _, peer := range peers {
-		if peer.PublicKey.IsZero() {
-			return fmt.Errorf("peer %q has no public key", peer.Name)
+	for i := range peers {
+		if peers[i].PublicKey.IsZero() {
+			return fmt.Errorf("peer %q has no public key", peers[i].Name)
 		}
+		peers[i].From = slices.Clone(peers[i].From) // memory must not share the caller's list
 	}
 
 	return d.Do(func(w *state.Want) error {
-		positions := make(map[key.Key]int, len(w.Peers))
-		for i, peer := range w.Peers {
-			positions[peer.PublicKey] = i
+		pos := make(map[key.Key]int, len(w.Peers))
+		for i, p := range w.Peers {
+			pos[p.PublicKey] = i
 		}
-		for _, peer := range peers {
-			if i, ok := positions[peer.PublicKey]; ok {
-				w.Peers[i] = peer
-				continue
-			}
-			positions[peer.PublicKey] = len(w.Peers)
-			w.Peers = append(w.Peers, peer)
+		for _, p := range peers {
+			i, exists := pos[p.PublicKey]
+			switch {
+			case !exists:
+				pos[p.PublicKey] = len(w.Peers)
+				w.Peers = append(w.Peers, p)
+			case len(p.From) == 0: // the user: overwrite
+				w.Peers[i] = p
+			case slices.Equal(w.Peers[i].From, p.From): // same coordinator: update
+				w.Peers[i] = p
+			} // otherwise: a local peer, or another coordinator's, so leave it
 		}
 		return nil
 	})
@@ -82,33 +86,6 @@ func RemovePeers(d Daemon, publicKeys ...key.Key) error {
 			return fmt.Errorf("peers not found: %s", strings.Join(missing, ", "))
 		}
 		w.Peers = kept
-		return nil
-	})
-}
-
-// SyncPeers makes the synced peers match list. Manual peers (Sync false)
-// are never touched, even if list contains the same key.
-func SyncPeers(d Daemon, list ...state.Peer) error {
-	list = slices.Clone(list)
-	return d.Do(func(w *state.Want) error {
-		out := w.Peers[:0:0]
-		seen := make(map[key.Key]bool, len(w.Peers)+len(list))
-
-		for _, p := range w.Peers { // keep yours, remember their keys
-			if !p.Sync {
-				out = append(out, p)
-				seen[p.PublicKey] = true
-			}
-		}
-		for _, p := range list { // the server's, minus yours and duplicates
-			if p.PublicKey.IsZero() || seen[p.PublicKey] {
-				continue
-			}
-			seen[p.PublicKey] = true
-			p.Sync = true
-			out = append(out, p)
-		}
-		w.Peers = out
 		return nil
 	})
 }
