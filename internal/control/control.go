@@ -22,8 +22,13 @@ type Daemon interface {
 }
 
 type Control struct {
-	d	Daemon
+	d Daemon
 }
+
+// HighAvailability decides who may update a peer sent by coordinators.
+// false: only the coordinator that sent it first (its From must match).
+// true:  any of my coordinators; each one that sends it is added to its From.
+const HighAvailability = false
 
 // New() creates the daemon
 func New(logger *log.Logger) (*Control, error) {
@@ -62,9 +67,20 @@ func (c *Control) AddPeers(d Daemon, peers ...state.Peer) error {
 			case !exists:
 				pos[p.PublicKey] = len(w.Peers)
 				w.Peers = append(w.Peers, p)
-			case len(p.From) == 0: 
+			case len(p.From) == 0:
 				w.Peers[i] = p
-			case slices.Equal(w.Peers[i].From, p.From):
+			case !HighAvailability:
+				if slices.Equal(w.Peers[i].From, p.From) { // only the same coordinator
+					w.Peers[i] = p
+				}
+			default: // HighAvailability: any coordinator may update it
+				from := w.Peers[i].From
+				for _, k := range p.From {
+					if !slices.Contains(from, k) {
+						from = append(from, k)
+					}
+				}
+				p.From = from
 				w.Peers[i] = p
 			}
 		}
