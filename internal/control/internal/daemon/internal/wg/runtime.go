@@ -5,18 +5,28 @@ package wg
 // sends over the control socket: https://www.wireguard.com/xplatform/
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
+	"strconv"
 
-	"github.com/Yacin1102/Knoten/internal/key"
+	"github.com/Yacin1102/Knoten/internal/keygen"
 )
 
-const DefaultListenPort = 51820
+const (
+	DefaultListenPort       = 51820
+	DefaultKeepaliveSeconds = 25
+)
 
-const DefaultKeepaliveSeconds = 25
+// PeerStatus is what WireGuard currently reports for one peer.
+type PeerStatus struct {
+	PublicKey     keygen.Key
+	Endpoint      netip.AddrPort
+	LastHandshake time.Time // zero: never
+}
 
 // Changes counts what one Apply did, for logging.
 type Changes struct {
@@ -67,7 +77,7 @@ func (r *Runtime) EnsureTunnel(addr netip.Prefix, mtu int) error {
 		return nil
 	}
 
-	t, err := OpenTunnel(addr, mtu, r.logf)
+	t, err := openTunnel(addr, mtu, r.logf)
 	if err != nil {
 		return err
 	}
@@ -92,7 +102,7 @@ func (r *Runtime) TunnelStopped() <-chan struct{} {
 	if r.tun == nil {
 		return nil
 	}
-	return r.tun.Stopped()
+	return r.tun.stopped()
 }
 
 // dropDeadTunnel forgets a tunnel that was shut down from outside meshd, so
@@ -121,7 +131,7 @@ func diff(applied, want TunState) (string, Changes) {
 		ch.Interface = true
 	}
 
-	before := make(map[key.Key]Peer, len(applied.Peers))
+	before := make(map[keygen.Key]Peer, len(applied.Peers))
 	for _, p := range applied.Peers {
 		before[p.PublicKey] = p
 	}
@@ -168,4 +178,48 @@ func (p Peer) writeTo(b *strings.Builder) {
 	for _, a := range p.AllowedIPs {
 		fmt.Fprintf(b, "allowed_ip=%s\n", a)
 	}
+}
+
+func (r *Runtime) Status() (map[keygen.Key]PeerStatus, error) {
+	if r.tun == nil {
+		return nil, nil
+	}
+	text, err := r.tun.dev.IpcGet()
+	if err != nil {
+		return nil, fmt.Errorf("could not read %s: %w", TunnelName, err)
+	}
+
+	out := map[keygen.Key]PeerStatus{}
+	var p PeerStatus // the peer being read; PublicKey zero until the first one
+
+	for _, line := range strings.Split(text, "\n") {
+		name, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		switch name {
+		case "public_key": // a new peer starts
+			b, err := hex.DecodeString(value)
+			if err != nil || len(b) != keygen.KeyLen {
+				return nil, fmt.Errorf("%s reported a bad public key %q", TunnelName, value)
+			}
+			p = PeerStatus{PublicKey: keygen.Key(b)}
+		case "endpoint":
+			p.Endpoint, _ = netip.ParseAddrPort(value)
+		case "last_handshake_time_sec":
+			if s, _ := strconv.ParseInt(value, 10, 64); s != 0 { // 0 means never
+				p.LastHandshake = time.Unix(s, 0)
+			}
+		case "last_handshake_time_nsec":
+			if n, _ := strconv.ParseInt(value, 10, 64); !p.LastHandshake.IsZero() {
+				p.LastHandshake = p.LastHandshake.Add(time.Duration(n))
+			}
+		default:
+			continue // interface lines and fields we don't use
+		}
+		if !p.PublicKey.IsZero() {
+			out[p.PublicKey] = p // store the peer as it is so far
+		}
+	}
+	return out, nil
 }

@@ -4,13 +4,13 @@
 // the peer's key and subnet.
 //
 // The default subnet, "global", is 0000 instead of a hash.
-package ip6gen
+package ipv6gen
 
 import (
 	"crypto/sha256"
 	"net/netip"
 
-	"github.com/Yacin1102/Knoten/internal/key"
+	"github.com/Yacin1102/Knoten/internal/keygen"
 )
 
 // NetworkBits is the length of the part every machine in a mesh shares.
@@ -24,7 +24,7 @@ const AllSubnets = "*"
 const DefaultSubnet = "global"
 
 // Address returns the address of the machine with public key pub in subnet of mesh.
-func Address(mesh, subnet string, pub key.Key) netip.Addr {
+func Address(mesh, subnet string, pub keygen.Key) netip.Addr {
 	m := sha256.Sum256(append([]byte("knoten-mesh:"), mesh...))
 	h := sha256.Sum256(append([]byte("knoten-host:"), pub[:]...))
 

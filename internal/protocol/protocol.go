@@ -1,33 +1,27 @@
-// Package protocol defines the JSON messages that meshd and the coordination
-// server exchange. A machine POSTs a SyncRequest to PathSync and gets a
-// SyncResponse back. Errors come back as an ErrorResponse.
+// Package protocol defines the JSON messages a member and its coordinator
+// exchange, over the WireGuard tunnel.
 package protocol
 
-const (
-	PathSync     = "/v2/sync"
-)
+const PathSync = "/v3/sync"
 
 const DefaultSyncIntervalSeconds = 30
 
-type SyncRequest struct {
-	PublicKey  string `json:"public_key"`
-	Name       string `json:"name"`
-	ListenPort int    `json:"listen_port"`
-	Subnet     string `json:"subnet"`
-	Network    string `json:"network"` // the first 48 bits of the sender's address
+const Port = 51821 // TCP, on the coordinator's mesh address only
 
-	JoinToken string `json:"join_token,omitempty"`
+// SyncRequest is what a member tells its coordinator.
+type SyncRequest struct {
+	Name string `json:"name"` // the member's own name, announced to the others
 }
 
-
+// Peer is one member the coordinator shares.
 type Peer struct {
 	PublicKey string `json:"public_key"`
 	Name      string `json:"name"`
 	Subnet    string `json:"subnet"`
-	Network   string `json:"network"`
-	Endpoint  string `json:"endpoint"`
+	Endpoint  string `json:"endpoint"` // as the coordinator's WireGuard sees it
 }
 
+// SyncResponse is the coordinator's answer.
 type SyncResponse struct {
 	Peers               []Peer `json:"peers"`
 	SyncIntervalSeconds int    `json:"sync_interval_seconds"`
@@ -35,4 +29,23 @@ type SyncResponse struct {
 
 type ErrorResponse struct {
 	Error string `json:"error"`
+}
+
+
+
+
+const PathSubnet = "/v3/subnet"
+
+// SubnetRequest asks the coordinator to move the member to a new subnet.
+// Members can decide to do this themselves, 
+// but they should request to the coord first if they want the connection to persist 
+// because IPs are derived from the subnet too.
+type SubnetRequest struct {
+	Subnet string `json:"subnet"`
+}
+
+// SubnetResponse says what the coordinator decided.
+type SubnetResponse struct {
+	Status string `json:"status"` // "accepted", "pending" or "denied"
+	Reason string `json:"reason,omitempty"`
 }

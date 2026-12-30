@@ -17,18 +17,18 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/Yacin1102/Knoten/internal/key"
+	"github.com/Yacin1102/Knoten/internal/keygen"
 )
 
 type Interface struct {
-	PrivateKey key.Key
+	PrivateKey keygen.Key
 	ListenPort int
 }
 
 // Peer is one remote machine the tunnel talks to.
 type Peer struct {
 	Name                string
-	PublicKey           key.Key
+	PublicKey           keygen.Key
 	AllowedIPs          []netip.Prefix
 	Endpoint            netip.AddrPort
 	PersistentKeepalive time.Duration

@@ -3,17 +3,18 @@ package state
 import (
 	"net/netip"
 	"slices"
+	"time"
 
-	"github.com/Yacin1102/Knoten/internal/key"
+	"github.com/Yacin1102/Knoten/internal/keygen"
 )
 
 // Peer is one machine this one may connect to.
 type Peer struct {
 	Name      string         // for people; wg ignores it
-	PublicKey key.Key        // its identity, required by wg
+	PublicKey keygen.Key        // its identity, required by wg
 	Subnet    string         // its subnet, part of its address
 	Endpoint  netip.AddrPort // where to reach it; empty: wait for it to connect
-	From      []key.Key      // coordinators that sent it, local flag
+	From      []keygen.Key      // coordinators that sent it, local flag
 
 	CoordinatedByMe bool // I coordinate it, I answer it and share it, local flag
 	CoordinatingMe  bool // It coordinates me, I ask it for peers, local flag
@@ -27,7 +28,7 @@ type Tunnel struct {
 }
 
 type Machine struct {
-	PrivateKey    key.Key
+	PrivateKey    keygen.Key
 	Name          string
 	Mesh          string   // this machine's mesh; part of its address
 	Subnet        string   // this machine's subnet; always accepted
@@ -45,7 +46,7 @@ type Want struct {
 // plus the values computed from it.
 type MachineInfo struct {
 	Name          string
-	PublicKey     key.Key    // computed from the private key
+	PublicKey     keygen.Key    // computed from the private key
 	Addr          netip.Addr // computed from mesh, subnet and key
 	Mesh          string
 	Subnet        string
@@ -57,9 +58,19 @@ type View struct {
 	MachineInfo MachineInfo
 	Tunnel      Tunnel
 	Peers       []Peer
+	PeerStatus      map[keygen.Key]PeerStatus
 }
 
-// state.go
+type PeerStatus struct {
+	PublicKey     keygen.Key
+	Endpoint      netip.AddrPort
+	LastHandshake time.Time
+}
+
+type PeerWithIP struct {
+	Peer
+	IP netip.Addr
+}
 
 // Clone returns a copy of w that shares no memory with it.
 func (w Want) Clone() Want {

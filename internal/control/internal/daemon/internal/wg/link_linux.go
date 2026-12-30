@@ -28,7 +28,7 @@ type Tunnel struct {
 }
 
 // AssignInterfaceIP assigns an IP address to the specified interface using netlink. It returns an error if the address could not be assigned.
-func AssignInterfaceIP(In netlink.Link, Addr netip.Prefix) error {
+func assignInterfaceIP(In netlink.Link, Addr netip.Prefix) error {
 	err := netlink.AddrAdd(In,
 		&netlink.Addr{IPNet: &net.IPNet{
 			IP:   Addr.Addr().AsSlice(),
@@ -39,7 +39,7 @@ func AssignInterfaceIP(In netlink.Link, Addr netip.Prefix) error {
 }
 
 // UpInterface brings the specified interface up using netlink. It returns an error if the interface could not be brought up.
-func UpInterface(In netlink.Link) error {
+func upInterface(In netlink.Link) error {
 	err := netlink.LinkSetUp(In)
 
 	return err
@@ -47,7 +47,7 @@ func UpInterface(In netlink.Link) error {
 
 // OpenTunnel creates the interface, starts WireGuard on it, opens the control socket,
 // then gives the interface addr and brings it up. logf receives WireGuard's error messages.
-func OpenTunnel(addr netip.Prefix, mtu int, logf func(format string, args ...any)) (_ *Tunnel, err error) {
+func openTunnel(addr netip.Prefix, mtu int, logf func(format string, args ...any)) (_ *Tunnel, err error) {
 	if !addr.IsValid() {
 		return nil, fmt.Errorf("no valid address for %s", TunnelName)
 	}
@@ -94,11 +94,11 @@ func OpenTunnel(addr netip.Prefix, mtu int, logf func(format string, args ...any
 	if err != nil {
 		return nil, fmt.Errorf("could not find %s: %w", TunnelName, err)
 	}
-	if err := AssignInterfaceIP(link, addr); err != nil {
+	if err := assignInterfaceIP(link, addr); err != nil {
 		return nil, fmt.Errorf("could not give %s its address: %w", TunnelName, err)
 	}
 
-	if err := UpInterface(link); err != nil {
+	if err := upInterface(link); err != nil {
 		return nil, fmt.Errorf("could not bring %s up: %w", TunnelName, err)
 	}
 
@@ -120,7 +120,7 @@ func (t *Tunnel) serveControl() {
 
 // Done is closed when the device stops,
 // including when another tool deletes the interface or its control socket.
-func (t *Tunnel) Stopped() <-chan struct{} {
+func (t *Tunnel) stopped() <-chan struct{} {
 	return t.dev.Wait()
 }
 

@@ -10,9 +10,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Yacin1102/Knoten/internal/ip6gen"
+	"github.com/Yacin1102/Knoten/internal/control/internal/daemon/internal/wg"
+	"github.com/Yacin1102/Knoten/internal/ipv6gen"
 	"github.com/Yacin1102/Knoten/internal/state"
-	"github.com/Yacin1102/Knoten/internal/wg"
+	"github.com/Yacin1102/Knoten/internal/keygen"
 )
 
 type request struct {
@@ -111,6 +112,16 @@ func (d *daemon) Run(ctx context.Context) error {
 				v.MachineInfo.PublicKey = w.Machine.PrivateKey.PublicKey()
 				v.MachineInfo.Addr = d.ifaceAddr().Addr()
 			}
+			if live, err := d.rt.Status(); err == nil {
+				v.PeerStatus = make(map[keygen.Key]state.PeerStatus, len(live))
+				for k, s := range live {
+					v.PeerStatus[k] = state.PeerStatus{
+						PublicKey:     s.PublicKey,
+						Endpoint:      s.Endpoint,
+						LastHandshake: s.LastHandshake,
+					}
+				}
+			}
 			reply <- v
 
 		case <-retry:
@@ -157,7 +168,7 @@ func (d *daemon) TranslateToWg() wg.TunState {
 		if p.Blocked || p.PublicKey == self || !d.accepts(p.Subnet) {
 			continue
 		}
-		addr := ip6gen.Address(w.Machine.Mesh, p.Subnet, p.PublicKey)
+		addr := ipv6gen.Address(w.Machine.Mesh, p.Subnet, p.PublicKey)
 		tunState.Peers = append(tunState.Peers, wg.Peer{
 			Name:                p.Name,
 			PublicKey:           p.PublicKey,
@@ -179,8 +190,8 @@ func (d *daemon) accepts(subnet string) bool {
 // subnet of the mesh is routed into the tunnel.
 func (d *daemon) ifaceAddr() netip.Prefix {
 	m := d.want.Machine
-	addr := ip6gen.Address(m.Mesh, m.Subnet, m.PrivateKey.PublicKey())
-	return netip.PrefixFrom(addr, ip6gen.NetworkBits)
+	addr := ipv6gen.Address(m.Mesh, m.Subnet, m.PrivateKey.PublicKey())
+	return netip.PrefixFrom(addr, ipv6gen.NetworkBits)
 }
 
 // network is the local /48 mesh prefix.
