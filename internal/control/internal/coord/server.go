@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/Yacin1102/Knoten/internal/protocol"
 )
 
 type server struct {
@@ -14,12 +13,12 @@ type server struct {
 
 func (s *server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST "+protocol.PathSync, s.handleSync)
+	mux.HandleFunc("POST "+PathSync, s.handleSync)
 	return limitBody(mux)
 }
 
 func (s *server) handleSync(w http.ResponseWriter, r *http.Request) {
-	var req protocol.SyncRequest
+	var req SyncRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
@@ -67,5 +66,5 @@ func writeJSON(w http.ResponseWriter, status int, src any) {
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, protocol.ErrorResponse{Error: message})
+	writeJSON(w, status, ErrorResponse{Error: message})
 }

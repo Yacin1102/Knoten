@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 	"net/netip"
-
-	"github.com/Yacin1102/Knoten/internal/protocol"
 )
 
 const (
@@ -28,7 +26,7 @@ type client struct {
 }
 
 func (c *client) post(ctx context.Context, coord netip.Addr, path string, body any, out any) error {
-	url := "http://" + netip.AddrPortFrom(coord, protocol.Port).String() + path
+	url := "http://" + netip.AddrPortFrom(coord, Port).String() + path
 
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -67,7 +65,7 @@ func (c *client) post(ctx context.Context, coord netip.Addr, path string, body a
 }
 
 func (c *client) translateError(status int, body []byte) error {
-	var errResp protocol.ErrorResponse
+	var errResp ErrorResponse
 	message := ""
 	if err := json.Unmarshal(body, &errResp); err == nil && errResp.Error != "" {
 		message = errResp.Error

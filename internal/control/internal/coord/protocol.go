@@ -1,6 +1,4 @@
-// Package protocol defines the JSON messages a member and its coordinator
-// exchange, over the WireGuard tunnel.
-package protocol
+package coord
 
 const PathSync = "/v3/sync"
 
