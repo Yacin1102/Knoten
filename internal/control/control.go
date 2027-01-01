@@ -44,7 +44,9 @@ func (c *Control) Run(ctx context.Context) error {
 	return c.d.Run(ctx)
 }
 
-func (c *Control) AddPeers(d Daemon, peers ...state.Peer) error {
+// AddPeers adds peers, or replaces them whole if they exist. Used by the user:
+// each peer is stored exactly as given.
+func (c *Control) AddPeersFromUser(peers ...state.Peer) error {
 	if len(peers) == 0 {
 		return nil
 	}
@@ -56,33 +58,70 @@ func (c *Control) AddPeers(d Daemon, peers ...state.Peer) error {
 		peers[i].From = slices.Clone(peers[i].From)
 	}
 
-	return d.Do(func(w *state.Want) error {
+	return c.d.Do(func(w *state.Want) error {
 		pos := make(map[keygen.Key]int, len(w.Peers))
 		for i, p := range w.Peers {
 			pos[p.PublicKey] = i
+		}
+		for _, p := range peers {
+			if i, exists := pos[p.PublicKey]; exists {
+				w.Peers[i] = p
+				continue
+			}
+			pos[p.PublicKey] = len(w.Peers)
+			w.Peers = append(w.Peers, p)
+		}
+		return nil
+	})
+}
+
+// AddPeersFromCoord adds peers sent by the coordinator coord. 
+// For existing ones, only Name, Subnet and Endpoint change.
+// Multiple coordinators may send the same peer, and each one's key is added to its From if HighAvailability is true.
+func (c *Control) AddPeersFromCoord(coord keygen.Key, peers ...state.Peer) error {
+	if len(peers) == 0 {
+		return nil
+	}
+	peers = slices.Clone(peers)
+	for i := range peers {
+		if peers[i].PublicKey.IsZero() {
+			return fmt.Errorf("peer %q has no public key", peers[i].Name)
+		}
+		peers[i].From = []keygen.Key{coord}
+	}
+
+	return c.d.Do(func(w *state.Want) error {
+		pos := make(map[keygen.Key]int, len(w.Peers))
+		for i, wp := range w.Peers {
+			pos[wp.PublicKey] = i
 		}
 		for _, p := range peers {
 			i, exists := pos[p.PublicKey]
 			switch {
 			case !exists:
 				pos[p.PublicKey] = len(w.Peers)
-				w.Peers = append(w.Peers, p)
-			case len(p.From) == 0:
-				w.Peers[i] = p
+				w.Peers = append(w.Peers, state.Peer{
+					PublicKey: p.PublicKey,
+					Name:      p.Name,
+					Subnet:    p.Subnet,
+					Endpoint:  p.Endpoint,
+					From:      p.From,
+				})
+				continue
+			case len(w.Peers[i].From) == 0: // FROM flag empty > added by the user > never touch
+				continue
 			case !HighAvailability:
-				if slices.Equal(w.Peers[i].From, p.From) { // only the same coordinator
-					w.Peers[i] = p
+				if !slices.Equal(w.Peers[i].From, p.From) { // not its owner
+					continue
 				}
-			default: // HighAvailability: any coordinator may update it
-				from := w.Peers[i].From
-				for _, k := range p.From {
-					if !slices.Contains(from, k) {
-						from = append(from, k)
-					}
+			default: // HighAvailability: join From
+				if !slices.Contains(w.Peers[i].From, coord) {
+					w.Peers[i].From = append(w.Peers[i].From, coord)
 				}
-				p.From = from
-				w.Peers[i] = p
 			}
+			w.Peers[i].Name = p.Name
+			w.Peers[i].Subnet = p.Subnet
+			w.Peers[i].Endpoint = p.Endpoint
 		}
 		return nil
 	})
@@ -131,8 +170,8 @@ func (c *Control) GetTunnelSettings(d Daemon) (state.Tunnel, error) {
 	return view.Tunnel, err
 }
 
-func (c *Control) GetMachinePeers(d Daemon) ([]state.PeerWithIP, error) {
-	view, err := d.Show()
+func (c *Control) GetMachinePeers() ([]state.PeerWithIP, error) {
+	view, err := c.d.Show()
 	if err != nil {
 		return nil, err
 	}

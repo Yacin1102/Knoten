@@ -18,7 +18,6 @@ type Peer struct {
 
 	CoordinatedByMe bool // I coordinate it, I answer it and share it, local flag
 	CoordinatingMe  bool // It coordinates me, I ask it for peers, local flag
-	Blocked         bool // Never in the tunnel, whoever sends it, local flag
 }
 
 type Tunnel struct {

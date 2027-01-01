@@ -165,7 +165,7 @@ func (d *daemon) TranslateToWg() wg.TunState {
 	keepalive := time.Duration(w.Tunnel.PersistentKeepalive) * time.Second
 
 	for _, p := range w.Peers {
-		if p.Blocked || p.PublicKey == self || !d.accepts(p.Subnet) {
+		if p.PublicKey == self || !d.accepts(p.Subnet) {
 			continue
 		}
 		addr := ipv6gen.Address(w.Machine.Mesh, p.Subnet, p.PublicKey)
